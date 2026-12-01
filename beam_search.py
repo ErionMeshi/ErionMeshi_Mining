@@ -17,11 +17,15 @@ IDEJA
                             - LT * koha + LF * vlera e karburantit qe ka mbetur
     (pesha e minit rritet nga ALPHA drejt 1 gjate misionit). Pas beam-it, finale() shton deri 4 hope te fundit
     per te rritur minin, dhe cdo zgjidhje verifikohet me udp.fitness (pykep).
+    FUNDI I MISIONIT: minimi i asteroidit te fundit lejohet pas dites 1827, pra eshte falas (deri ne 1 mase). Prandaj
+    ne ditet e fundit "key" lejon qe nje material te mbetet pak mbrapa (fbonus) dhe elitat renditen edhe sipas
+    min-it qe arrihet pasi asteroidi i fundit ploteson materialin me te paket.
     RAUNDET: merr nje paraardhes te rastesishem te zinxhirit me te mire dhe e ben beam-in prape nga aty
     (beam me i gjere, parametra pak te ndryshuar); pranohet vetem nese objektivi permireson.
 
 PERDORIMI
-    python beam_search.py --beam 80 --stratified --seed 1 --jobs 4 --out best.json
+    python beam_search.py --beam 250 --starts 20 --stratified --seed 1 --jobs 4 --rounds 2 --rbeam 350 --out best.json
+    python beam_search.py --beam 250 --start-id 5882 --rounds 0 --jobs 4 --out best.json
     python beam_search.py --resume best.json --rbeam 100 --cut-lo 0.75 --cut-hi 0.97 --rounds 40 --out best.json
     python make_submission.py --in best.json --out submission_upload.json
 Skedari --out ndryshohet VETEM kur gjendet zgjidhje me e mire se ajo qe ka, ndaj disa dritare mund te shkruajne te njejtin skedar.
@@ -40,7 +44,7 @@ import numpy as np
 import pykep as pk
 import udp as U
 
-# ============================================================ konstantet dhe te dhenat
+# ===================== konstantet dhe te dhenat
 MU = U.MU_TRAPPIST
 T0 = U.T_START.mjd2000
 WINDOW = U.udp.mission_window[1]  # 1827 dite
@@ -70,18 +74,20 @@ DEFAULT_P = dict(
     refuel_to=1.0,  # deri ku mbushim karburantin ne nje ndalese karburanti
     burn=0.006,  # konsum i pritur karburanti (njesi/dite) per vleresimin ne fund
     eps=1e-4,  # margjine sigurie e karburantit pas cdo hopi
-    screen=200,  # sa asteroide te afert (sipas pos_proxy) hyjne ne screening
-    screen_pm=25,  # kandidate shtese per cdo material
-    topm=30,  # sa kandidate kalojne ne rafinim
+    screen=400,  # sa asteroide te afert (sipas pos_proxy) hyjne ne screening
+    screen_pm=50,  # kandidate shtese per cdo material
+    topm=60,  # sa kandidate kalojne ne rafinim
     pw2=10.0,  # pos_proxy llogaritet edhe per nisje te vonuar me kaq dite
     wscreen=(0.0, 10.0),  # pritjet e provuara ne screening (dite)
     tofscreen=(3.0, 6.0, 10.0, 16.0, 24.0, 36.0, 52.0),  # kohet e fluturimit ne screening
     refw=(-5.0, 0.0, 5.0),  # ndryshimet e pritjes ne rafinim
     reftof=(0.75, 0.9, 1.0, 1.15, 1.35),  # shumezuesit e tof ne rafinim
+    fbonus=0.6,  # FUNDI: masa e pritur nga asteroidi i fundit (minimi i tij eshte falas, pas dites 1827)
+    fhorizon=250.0,  # ... sa dite para fundit e merr parasysh "key"
 )
 
 
-# ============================================================ fizika
+# ======================= fizika
 def transfer_dv(a_from, t_dep, a_to, t_arr):
     """DV i sakte (m/s) me pykep per nje hop; None nese deshton. Koha ne dite nga fillimi i misionit."""
     try:
@@ -280,9 +286,19 @@ def root(start):
     return s
 
 
-def state_key(cmin, cmean, t, tm_c, fuel, P):
-    """Vlera e nje gjendjeje (sa me e madhe aq me mire). cmin, cmean: min dhe mesatarja e 3 materialeve; t: koha e
-    mberritjes; tm_c: koha e minimit ketu; fuel: karburanti pas minimit. Pranon numra ose vargje numpy."""
+def final_min(c1, c2, bonus):
+    """Min-i perfundimtar nese asteroidi i fundit (minimi i tij eshte falas, pas dritares) i shton 'bonus' materialit
+    me te paket. c1 <= c2 jane dy masat me te vogla."""
+    return np.minimum(c2, c1 + bonus)
+
+
+def state_key(cmin, cmid, cmean, t, tm_c, fuel, P):
+    """Vlera e nje gjendjeje (sa me e madhe aq me mire). cmin <= cmid: dy masat me te vogla, cmean: mesatarja;
+    t: koha e mberritjes; tm_c: koha e minimit ketu; fuel: karburanti pas minimit. Pranon numra ose vargje numpy.
+    Ne 'fhorizon' ditet e fundit min-i zevendesohet me min-in pas asteroidit te fundit falas: nje material mund te
+    mbetet pak mbrapa, sepse e plotesojme falas ne fund (pa kete, algoritmi balancon kot dhe asteroidi i fundit tepron)."""
+    ramp = np.clip((t - (WINDOW - P["fhorizon"])) / P["fhorizon"], 0.0, 1.0)
+    cmin = final_min(cmin, cmid, P["fbonus"] * ramp)
     a = P["alpha"] + (1.0 - P["alpha"]) * (np.clip(t, 0.0, WINDOW) / WINDOW) ** P["alpha_pow"]
     fuel_value = np.minimum(fuel, P["burn"] * np.maximum(WINDOW - t - tm_c, 0.0))  # karburanti i pa perdorur ne fund eshte pa vlere
     return a * cmin + (1.0 - a) * cmean - P["lt"] * np.minimum(t + tm_c, WINDOW) + P["lf"] * fuel_value
@@ -302,7 +318,8 @@ def make_child(s, c, tm, t_arr, dv, P):
     ch = S()
     ch.ids, ch.ta, ch.tm = s.ids + [c], s.ta + [t_arr], s.tm[:-1] + [tm, tm_c]
     ch.fuel, ch.coll, ch.vis, ch.parent, ch.look = fuel, coll, s.vis | {c}, None, None
-    ch.key = state_key(coll.min(), coll.mean(), t_arr, tm_c, fuel, P)
+    c = np.sort(coll)
+    ch.key = state_key(c[0], c[1], coll.mean(), t_arr, tm_c, fuel, P)
     return ch
 
 
@@ -339,7 +356,8 @@ def screen(s, cur, base, sub, P):
     C = np.tile(s.coll, (m, 1))  # masat e mbledhura nese vizitojme secilin kandidat
     rows = np.flatnonzero(mats != 3)
     C[rows, mats[rows]] += full[rows] / TMINE
-    cmin, cmean = C.min(1), C.mean(1)
+    Cs = np.sort(C, axis=1)
+    cmin, cmid, cmean = Cs[:, 0], Cs[:, 1], C.mean(1)
 
     t_last = s.ta[-1]
     combos = [(w, tof) for w in P["wscreen"] for tof in P["tofscreen"] if t_last + min(60.0, base + w) + tof <= WINDOW]
@@ -365,7 +383,7 @@ def screen(s, cur, base, sub, P):
     ok = np.isfinite(dv) & (fa >= P["eps"]) & (isf | (fa >= P["reserve"]))
     tm_c = np.where(isf, np.minimum(full[None, :], np.maximum(0.0, TMINE * (P["refuel_to"] - fa))), full[None, :])
     fnew = np.where(isf, np.minimum(1.0, fa + tm_c / TMINE), fa)
-    key = state_key(cmin[None, :], cmean[None, :], ta_arr[:, None], tm_c, fnew, P)
+    key = state_key(cmin[None, :], cmid[None, :], cmean[None, :], ta_arr[:, None], tm_c, fnew, P)
     key = np.where(ok, key, -np.inf)
     bi = key.argmax(0)  # kombinimi me i mire per cdo kandidat
     best_key = key[bi, np.arange(m)]
@@ -510,7 +528,7 @@ def beam_search(pool, inits, B, P, BW, verbose=True, n_elite=20):
     buckets = defaultdict(list)
     for s0 in inits:
         buckets[bucket(s0)].append(s0)
-    elite, cnt, nb = [], itertools.count(), 0
+    elite, elite2, cnt, nb = [], [], itertools.count(), 0
     while buckets:
         b = min(buckets)  # kosha me e hershme
         states = sorted(buckets.pop(b), key=lambda s: s.key, reverse=True)
@@ -528,12 +546,14 @@ def beam_search(pool, inits, B, P, BW, verbose=True, n_elite=20):
                 keep.append(s)
                 if len(keep) >= B:
                     break
-        for s in keep:  # mbaj elitat (min-i me i madh)
-            item = (s.coll.min(), next(cnt), s)
-            if len(elite) < n_elite:
-                heapq.heappush(elite, item)
-            elif item[0] > elite[0][0]:
-                heapq.heapreplace(elite, item)
+        for s in keep:  # elitat: (1) min-i aktual me i madh, (2) min-i me i madh pas asteroidit te fundit falas
+            c = np.sort(s.coll)
+            for heap, v in ((elite, c[0]), (elite2, final_min(c[0], c[1], P["fbonus"]))):
+                item = (float(v), next(cnt), s)
+                if len(heap) < n_elite:
+                    heapq.heappush(heap, item)
+                elif item[0] > heap[0][0]:
+                    heapq.heapreplace(heap, item)
         tasks = [(s, P) for s in keep]
         results = pool.map(expand, tasks, chunksize=1) if pool else [expand(t) for t in tasks]
         for s, children in zip(keep, results):
@@ -544,7 +564,12 @@ def beam_search(pool, inits, B, P, BW, verbose=True, n_elite=20):
         if verbose and nb % 20 == 0:
             top = keep[0]
             print(f"  kosha {b:4d} | t={top.ta[-1]:7.1f} | fuel={top.fuel:.2f} | mat={top.coll.round(2)} | elite={max(e[0] for e in elite):.3f}")
-    return [e[2] for e in sorted(elite, key=lambda e: -e[0])]
+    out, seen_ids = [], set()  # bashkimi i dy listave te elitave (pa dublikate)
+    for e in sorted(elite, key=lambda e: -e[0]) + sorted(elite2, key=lambda e: -e[0]):
+        if id(e[2]) not in seen_ids:
+            seen_ids.add(id(e[2]))
+            out.append(e[2])
+    return out
 
 
 # ============================================================ vleresimi, ruajtja, vazhdimi
