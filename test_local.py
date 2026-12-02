@@ -1,5 +1,4 @@
 """Test lokal: kontrollon qe udp.py + candidates.txt punojne dhe vlereson zgjidhjen shembull."""
-import numpy as np
 import udp as U
 
 p = U.udp

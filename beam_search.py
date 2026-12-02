@@ -10,23 +10,28 @@ PROBLEMI
 IDEJA
     Beam search me "kosha kohore": gjendjet (zinxhiret e pjesshme) grupohen sipas kohes kur jane gati
     per nisje, dhe ne cdo kose mbahen vetem B gjendjet me te mira. Per cdo gjendje hopet gjenerohen ne 3 faza:
-      1. candidates: pos_proxy (vleresim shume i shpejte i DV nga distanca e pozicioneve) -> ~200 asteroide
-      2. screen:     Lambert i vektorizuar per shume (pritje, tof) njekohesisht -> 30 kandidatet me "key" me te madh
-      3. refine:     kerkim me i imet i (pritje, tof) per ata 30 -> gjendjet femije
-    "key" i nje gjendjeje = peshe * min(materialet) + (1 - peshe) * mesatarja(materialeve)
-                            - LT * koha + LF * vlera e karburantit qe ka mbetur
-    (pesha e minit rritet nga ALPHA drejt 1 gjate misionit). Pas beam-it, finale() shton deri 4 hope te fundit
-    per te rritur minin, dhe cdo zgjidhje verifikohet me udp.fitness (pykep).
-    FUNDI I MISIONIT: minimi i asteroidit te fundit lejohet pas dites 1827, pra eshte falas (deri ne 1 mase). Prandaj
-    ne ditet e fundit "key" lejon qe nje material te mbetet pak mbrapa (fbonus) dhe elitat renditen edhe sipas
-    min-it qe arrihet pasi asteroidi i fundit ploteson materialin me te paket.
+      1. candidates: pos_proxy (vleresim shume i shpejte i DV nga distanca e pozicioneve) -> ~400 asteroide
+      2. screen:     Lambert i vektorizuar per shume (pritje, tof) njekohesisht -> 60 kandidatet me "key" me te madh
+      3. refine:     kerkim me i imet i (pritje, tof) per ata 60 -> gjendjet femije
+    "key" i nje gjendjeje (--wf 1, parazgjedhje) = "MBUSHJA ME UJE" (water-filling): niveli L qe mund te arrijne
+    te treja materialet ne fund. Koha qe mbetet + karburanti (ETA dite per njesi) kthehen ne Q = .../KAPPA njesi
+    materiali qe mund te mblidhen ende, dhe L zgjidh  sum_m W_m * max(0, L - c_m) = Q  (W_1 per materialin 1).
+    Asteroidi i fundit (falas, pas dites 1827) i shton FBONUS nje materiali. Pse: nje gjendje me materiale te
+    pabalancuara NUK denohet nese ka kohe t'i balancoje; keshtu anija mbledh nje material ne bllok (hope te lira
+    brenda te njejtit brez orbital) dhe balancon vone. Me kete key, starti 5882 jep -10.216 me beam 6 dhe --w1 1
+    (key i vjeter: -9.58 me beam 6, -10.191 me beam 250). Ne 8 starte me beam 8, W1 = 1.5 del me i qendrueshem
+    (mesatarisht -9.8) se W1 = 1 (-8.7) dhe se key-i i vjeter (-8.6), prandaj eshte parazgjedhje.
+    Key i vjeter (--wf 0) = peshe * min + (1 - peshe) * mesatare - LT * koha + LF * karburant (pesha rritet nga ALPHA ne 1).
+    Pas beam-it, finale() shton deri 4 hope te fundit per te rritur minin, dhe cdo zgjidhje verifikohet me
+    udp.fitness (pykep). Elitat renditen edhe sipas min-it pasi asteroidi i fundit ploteson materialin me te paket.
     RAUNDET: merr nje paraardhes te rastesishem te zinxhirit me te mire dhe e ben beam-in prape nga aty
     (beam me i gjere, parametra pak te ndryshuar); pranohet vetem nese objektivi permireson.
 
 PERDORIMI
-    python beam_search.py --beam 250 --starts 20 --stratified --seed 1 --jobs 4 --rounds 2 --rbeam 350 --out best.json
-    python beam_search.py --beam 250 --start-id 5882 --rounds 0 --jobs 4 --out best.json
-    python beam_search.py --resume best.json --rbeam 100 --cut-lo 0.75 --cut-hi 0.97 --rounds 40 --out best.json
+    python beam_search.py --beam 40 --starts 30 --stratified --seed 31 --jobs 4 --rounds 0 --out best.json
+    python beam_search.py --beam 40 --start-id 8240 --rounds 0 --jobs 4 --out best.json      (-10.5313)
+    python beam_search.py --beam 6 --start-id 5882 --w1 1 --lam 40 --rounds 0 --jobs 4 --out best.json  (-10.2160)
+    python beam_search.py --resume best.json --rbeam 40 --cut-lo 0.3 --cut-hi 0.9 --rounds 60 --jobs 4 --out best.json
     python make_submission.py --in best.json --out submission_upload.json
 Skedari --out ndryshohet VETEM kur gjendet zgjidhje me e mire se ajo qe ka, ndaj disa dritare mund te shkruajne te njejtin skedar.
 """
@@ -61,11 +66,15 @@ POOLS = {m: np.where(MATS == m)[0] for m in range(4)}  # asteroidet sipas materi
 
 # Parametrat (te gjithe skalaret behen opsione ne rreshtin e komandes: --lt, --lam, ...)
 DEFAULT_P = dict(
-    lt=0.004,  # vlera e nje dite (kosto e kohes ne "key")
-    lf=0.3,  # vlera e nje njesie karburanti ne "key"
-    lam=40.0,  # dite ekuivalente per 1 njesi karburanti (zgjedh (pritje, tof) ne rafinim)
-    alpha=0.1,  # pesha fillestare e minit (rritet drejt 1)
-    alpha_pow=3.0,  # sa vone rritet pesha e minit
+    wf=1,  # 1 = key "mbushje me uje" (i riu, me i miri); 0 = key i vjeter (alpha, lt, lf)
+    kappa=60.0,  # [wf] dite te misionit per 1 njesi materiali te mbledhur (fluturim + minim + karburant)
+    eta=60.0,  # [wf] dite ekuivalente per 1 njesi karburanti
+    w1=1.5,  # [wf] sa me e shtrenjte eshte nje njesi e materialit 1 (te rralle) krahasuar me 0 dhe 2
+    lt=0.004,  # [wf 0] vlera e nje dite (kosto e kohes ne "key")
+    lf=0.3,  # [wf 0] vlera e nje njesie karburanti ne "key"
+    lam=60.0,  # dite ekuivalente per 1 njesi karburanti (zgjedh (pritje, tof) ne rafinim); 60 = si ETA
+    alpha=0.1,  # [wf 0] pesha fillestare e minit (rritet drejt 1)
+    alpha_pow=3.0,  # [wf 0] sa vone rritet pesha e minit
     gamma=0.5,  # pesha e lookahead-it (sa te lire jane hopet e ardhshme)
     mmin=0.30,  # masa minimale e asteroideve te materialit 0 dhe 2
     mmin1=0.15,  # ... e materialit 1 (te rralle)
@@ -83,7 +92,7 @@ DEFAULT_P = dict(
     refw=(-5.0, 0.0, 5.0),  # ndryshimet e pritjes ne rafinim
     reftof=(0.75, 0.9, 1.0, 1.15, 1.35),  # shumezuesit e tof ne rafinim
     fbonus=0.6,  # FUNDI: masa e pritur nga asteroidi i fundit (minimi i tij eshte falas, pas dites 1827)
-    fhorizon=250.0,  # ... sa dite para fundit e merr parasysh "key"
+    fhorizon=250.0,  # [wf 0] sa dite para fundit e merr parasysh "key" bonusin
 )
 
 
@@ -292,16 +301,44 @@ def final_min(c1, c2, bonus):
     return np.minimum(c2, c1 + bonus)
 
 
-def state_key(cmin, cmid, cmean, t, tm_c, fuel, P):
-    """Vlera e nje gjendjeje (sa me e madhe aq me mire). cmin <= cmid: dy masat me te vogla, cmean: mesatarja;
-    t: koha e mberritjes; tm_c: koha e minimit ketu; fuel: karburanti pas minimit. Pranon numra ose vargje numpy.
-    Ne 'fhorizon' ditet e fundit min-i zevendesohet me min-in pas asteroidit te fundit falas: nje material mund te
-    mbetet pak mbrapa, sepse e plotesojme falas ne fund (pa kete, algoritmi balancon kot dhe asteroidi i fundit tepron)."""
+def wf_level(C, Q, w):
+    """Mbushja me uje: niveli L qe zgjidh  sum_m w_m * max(0, L - C_m) = Q.  C (..., 3), Q (...), w (3,)."""
+    order = np.argsort(C, axis=-1)
+    c = np.take_along_axis(C, order, axis=-1)
+    ws = w[order]
+    c1, c2, c3 = c[..., 0], c[..., 1], c[..., 2]
+    w1, w2, w3 = ws[..., 0], ws[..., 1], ws[..., 2]
+    L1 = c1 + Q / w1  # ngrihet vetem materiali me i paket
+    L2 = (Q + w1 * c1 + w2 * c2) / (w1 + w2)  # ngrihen dy me te paketat
+    L3 = (Q + w1 * c1 + w2 * c2 + w3 * c3) / (w1 + w2 + w3)  # ngrihen te treja
+    return np.where(L1 <= c2, L1, np.where(L2 <= c3, L2, L3))
+
+
+def state_key(C, t, tm_c, fuel, P):
+    """Vlera e nje gjendjeje (sa me e madhe aq me mire). C (..., 3): masat e materialeve 0, 1, 2; t: koha e mberritjes;
+    tm_c: koha e minimit ketu; fuel: karburanti pas minimit. Pranon numra ose vargje numpy (broadcast).
+    wf=1: niveli i mbushjes me uje (shih pershkrimin ne krye). wf=0: key i vjeter me alpha(t), lt, lf."""
+    C = np.asarray(C, dtype=float)
+    rem = np.maximum(WINDOW - t - tm_c, 0.0)  # ditet qe mbeten pasi mbaron minimi ketu
+    fuel_value = np.minimum(fuel, P["burn"] * rem)  # karburanti i pa perdorur ne fund eshte pa vlere
+    if P["wf"]:
+        Q = (rem + P["eta"] * fuel_value) / P["kappa"]  # sa njesi materiali mund te mblidhen ende
+        shape = np.broadcast(C[..., 0], Q).shape  # (np.broadcast_shapes kerkon numpy >= 1.20)
+        Q = np.broadcast_to(Q, shape)
+        C = np.broadcast_to(C, shape + (3,))
+        w = np.array([1.0, P["w1"], 1.0])
+        best = None
+        for m in range(3):  # asteroidi i fundit (falas) i shkon materialit qe e ngre me shume nivelin
+            Cb = C.copy()
+            Cb[..., m] += P["fbonus"]
+            L = wf_level(Cb, Q, w)
+            best = L if best is None else np.maximum(best, L)
+        return best
+    Cs = np.sort(C, axis=-1)
     ramp = np.clip((t - (WINDOW - P["fhorizon"])) / P["fhorizon"], 0.0, 1.0)
-    cmin = final_min(cmin, cmid, P["fbonus"] * ramp)
+    cmin = final_min(Cs[..., 0], Cs[..., 1], P["fbonus"] * ramp)
     a = P["alpha"] + (1.0 - P["alpha"]) * (np.clip(t, 0.0, WINDOW) / WINDOW) ** P["alpha_pow"]
-    fuel_value = np.minimum(fuel, P["burn"] * np.maximum(WINDOW - t - tm_c, 0.0))  # karburanti i pa perdorur ne fund eshte pa vlere
-    return a * cmin + (1.0 - a) * cmean - P["lt"] * np.minimum(t + tm_c, WINDOW) + P["lf"] * fuel_value
+    return a * cmin + (1.0 - a) * C.mean(-1) - P["lt"] * np.minimum(t + tm_c, WINDOW) + P["lf"] * fuel_value
 
 
 def make_child(s, c, tm, t_arr, dv, P):
@@ -318,8 +355,7 @@ def make_child(s, c, tm, t_arr, dv, P):
     ch = S()
     ch.ids, ch.ta, ch.tm = s.ids + [c], s.ta + [t_arr], s.tm[:-1] + [tm, tm_c]
     ch.fuel, ch.coll, ch.vis, ch.parent, ch.look = fuel, coll, s.vis | {c}, None, None
-    c = np.sort(coll)
-    ch.key = state_key(c[0], c[1], coll.mean(), t_arr, tm_c, fuel, P)
+    ch.key = float(state_key(coll, t_arr, tm_c, fuel, P))
     return ch
 
 
@@ -356,8 +392,6 @@ def screen(s, cur, base, sub, P):
     C = np.tile(s.coll, (m, 1))  # masat e mbledhura nese vizitojme secilin kandidat
     rows = np.flatnonzero(mats != 3)
     C[rows, mats[rows]] += full[rows] / TMINE
-    Cs = np.sort(C, axis=1)
-    cmin, cmid, cmean = Cs[:, 0], Cs[:, 1], C.mean(1)
 
     t_last = s.ta[-1]
     combos = [(w, tof) for w in P["wscreen"] for tof in P["tofscreen"] if t_last + min(60.0, base + w) + tof <= WINDOW]
@@ -383,7 +417,7 @@ def screen(s, cur, base, sub, P):
     ok = np.isfinite(dv) & (fa >= P["eps"]) & (isf | (fa >= P["reserve"]))
     tm_c = np.where(isf, np.minimum(full[None, :], np.maximum(0.0, TMINE * (P["refuel_to"] - fa))), full[None, :])
     fnew = np.where(isf, np.minimum(1.0, fa + tm_c / TMINE), fa)
-    key = state_key(cmin[None, :], cmid[None, :], cmean[None, :], ta_arr[:, None], tm_c, fnew, P)
+    key = state_key(C[None, :, :], ta_arr[:, None], tm_c, fnew, P)
     key = np.where(ok, key, -np.inf)
     bi = key.argmax(0)  # kombinimi me i mire per cdo kandidat
     best_key = key[bi, np.arange(m)]
@@ -690,6 +724,11 @@ def run_rounds(pool, args, P0, rng, cur, deadline):
         P["lf"] = P0["lf"] * rng.uniform(0.6, 1.5)
         P["gamma"] = P0["gamma"] * rng.uniform(0.5, 1.8)
         P["alpha"] = float(np.clip(P0["alpha"] + rng.uniform(-0.15, 0.15), 0.0, 0.8))
+        P["kappa"] = P0["kappa"] * rng.uniform(0.85, 1.2)
+        P["eta"] = P0["eta"] * rng.uniform(0.7, 1.4)
+        P["w1"] = P0["w1"] * rng.uniform(0.85, 1.15)
+        P["lam"] = P0["lam"] * rng.uniform(0.7, 1.4)
+        P["reserve"] = P0["reserve"] * rng.uniform(0.6, 1.2)
         ev = evaluate(add_finales(beam_search(pool, [anc], rbeam, P, args.bw, verbose=False), P))
         if ev and ev[0][0] < cur_f:
             cur_f, cur_s, cur_x = ev[0]
@@ -767,7 +806,7 @@ def main():
     if best is None:
         print("Asnje zgjidhje e vlefshme.")
         return
-    print(f"\nMe e miri ne kete run: {best[0]:.4f}  (lider: -10.687)")
+    print(f"\nMe e miri ne kete run: {best[0]:.4f}  (lideri: -10.7)")
     in_file = file_objective(args.out)
     if in_file is not None:
         print(f"Skedari {args.out} permban tani: {in_file:.4f}")

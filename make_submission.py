@@ -4,7 +4,7 @@ import json
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--in", dest="inp", default="submission.json")
+    ap.add_argument("--in", dest="inp", default="best.json")
     ap.add_argument("--out", default="submission_upload.json")
     ap.add_argument("--name", default="Beam search solution")
     ap.add_argument("--problem", default=None, help="mbishkruan 'problem' nga skedari hyres")
