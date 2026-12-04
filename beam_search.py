@@ -93,6 +93,8 @@ DEFAULT_P = dict(
     reftof=(0.75, 0.9, 1.0, 1.15, 1.35),  # shumezuesit e tof ne rafinim
     fbonus=0.6,  # FUNDI: masa e pritur nga asteroidi i fundit (minimi i tij eshte falas, pas dites 1827)
     fhorizon=250.0,  # [wf 0] sa dite para fundit e merr parasysh "key" bonusin
+    boff=0.0,  # zhvendosja e kufijve te koshave kohore (dite); vlera te ndryshme japin zinxhire te ndryshem
+    pcap=0,  # sa femije te te njejtit prind mbahen ne nje kose (0 = pa kufi); vendet e mbetura plotesohen pastaj
 )
 
 
@@ -555,10 +557,14 @@ def add_finales(states, P, max_chain=4):
 
 
 # ============================================================ beam search
+TRACE = []  # (koha, key-i me i mire, elita) per cdo kose, kur P["trace"] = 1 (vetem per analize, jo opsion)
+
+
 def beam_search(pool, inits, B, P, BW, verbose=True, n_elite=20):
     """Beam me kosha kohore: kosha = (mberritje + minim) // BW dite; ne cdo kose mbahen B gjendjet me te mira.
     Kthen n_elite gjendjet me min-in me te madh te materialeve."""
-    bucket = lambda s: int((s.ta[-1] + s.tm[-1]) // BW)
+    off = P.get("boff", 0.0)
+    bucket = lambda s: int((s.ta[-1] + s.tm[-1] + off) // BW)
     buckets = defaultdict(list)
     for s0 in inits:
         buckets[bucket(s0)].append(s0)
@@ -572,14 +578,27 @@ def beam_search(pool, inits, B, P, BW, verbose=True, n_elite=20):
                 if s.look is None:
                     s.look = lookahead(s)
             states.sort(key=lambda s: s.key - P["gamma"] * s.look / DVF, reverse=True)
-        seen, keep = set(), []
+        seen, keep, rest, pc = set(), [], [], defaultdict(int)
+        cap = P.get("pcap", 0)
         for s in states:  # pa dublikate (i njejti asteroid ne te njejten kohe afersisht)
+            sig = (s.ids[-1], int(s.ta[-1] // 5))
+            if sig in seen:
+                continue
+            if cap > 0 and pc[id(s.parent)] >= cap:  # shume vellezer: provohet ne fund nese mbeten vende
+                rest.append(s)
+                continue
+            seen.add(sig)
+            pc[id(s.parent)] += 1
+            keep.append(s)
+            if len(keep) >= B:
+                break
+        for s in rest:
+            if len(keep) >= B:
+                break
             sig = (s.ids[-1], int(s.ta[-1] // 5))
             if sig not in seen:
                 seen.add(sig)
                 keep.append(s)
-                if len(keep) >= B:
-                    break
         for s in keep:  # elitat: (1) min-i aktual me i madh, (2) min-i me i madh pas asteroidit te fundit falas
             c = np.sort(s.coll)
             for heap, v in ((elite, c[0]), (elite2, final_min(c[0], c[1], P["fbonus"]))):
@@ -588,6 +607,8 @@ def beam_search(pool, inits, B, P, BW, verbose=True, n_elite=20):
                     heapq.heappush(heap, item)
                 elif item[0] > heap[0][0]:
                     heapq.heapreplace(heap, item)
+        if P.get("trace") and keep:  # per analize: key-i me i mire ne cdo kose
+            TRACE.append((b * BW - off, float(keep[0].key), float(max(e[0] for e in elite))))
         tasks = [(s, P) for s in keep]
         results = pool.map(expand, tasks, chunksize=1) if pool else [expand(t) for t in tasks]
         for s, children in zip(keep, results):
