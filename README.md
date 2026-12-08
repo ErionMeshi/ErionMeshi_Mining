@@ -1,304 +1,261 @@
-# Optimizimi i misionit «Mine the Belt» me kërkim me tufë dhe funksion vlerësimi me mbushje me ujë
+# Optimizimi i misionit «Mine the Belt» me kërkim me tufë dhe vlerësim me mbushje me ujë
 
-Erion Meshi
-
-Dhjetor 2026
+Erion Meshi · Dhjetor 2026
 
 ## Përmbledhje
 
-Ky punim trajton problemin «Mine the Belt» të garës Space Optimisation Competition (SpOC), të organizuar nga Advanced Concepts Team i Agjencisë Evropiane të Hapësirës (ESA) në vitin 2022. Detyra është të ndërtohet një rrugë nëpër një brez prej 10 000 asteroidesh, brenda 1827 ditëve, e tillë që të maksimizohet masa minimale e minuar ndër tre materiale. Propozohet një kërkim me tufë (*beam search*) mbi koshe kohore, në të cilin transferet e mundshme gjenerohen në tri faza me zgjidhje të vektorizuara të problemit të Lambert-it, ndërsa gjendjet e pjesshme vlerësohen me një funksion të bazuar në parimin e mbushjes me ujë (*water-filling*). Ky funksion nuk e penalizon çekuilibrin e përkohshëm ndërmjet materialeve kur koha e mbetur mjafton për ta korrigjuar, dhe kështu bën të mundura strategjitë me blloqe materialesh. Zgjidhja më e mirë e gjetur ka vlerë objektivi −10.8248, më të mirë se rezultati fitues i garës (−10.663) dhe se rezultati më i mirë aktual në platformën e garës (−10.7). Analiza eksperimentale tregon gjithashtu se rezultati i kërkimit varet fort nga ndarja e boshtit kohor në koshe, çka shpjegon variancën e madhe ndërmjet nisjeve të ndryshme.
+Ky projekt zgjidh problemin «Mine the Belt» nga gara Space Optimisation Competition (SpOC) e Agjencisë Evropiane të Hapësirës (ESA, 2022) [1]. Një anije duhet të vizitojë asteroide me radhë dhe të minojë tre materiale, me qëllim që materiali më i paktë në fund të jetë sa më i madh. Zgjidhja ndërtohet me kërkim me tufë (*beam search*): rruga zgjatet hap pas hapi dhe në çdo interval kohor ruhen vetëm rrugët më premtuese. Për t'i krahasuar rrugët e pjesshme përdoret një funksion vlerësimi i bazuar në parimin e mbushjes me ujë (*water-filling*). Ky funksion nuk e dënon një rrugë që për momentin ka mbledhur shumë nga një material dhe pak nga një tjetër, nëse ka ende kohë për ta balancuar. Zgjidhja më e mirë arrin vlerën −10.8248, më të mirë se fituesi i garës (−10.663) dhe se rezultati më i mirë aktual në platformën e garës (−10.7).
 
-## 1. Hyrje
+## 1. Problemi
 
-Në problemin «Mine the Belt» [1] një anije udhëton nga një asteroid te tjetri dhe minon në secilin prej tyre një nga tre materialet ose karburant. Problemi bashkon një komponent kombinatorik (zgjedhja dhe renditja e asteroideve) me vendime të vazhdueshme (kohët e mbërritjes dhe të minimit), nën kufizimin e karburantit. Meqë objektivi është masa minimale ndër tre materialet, zgjidhja duhet të jetë edhe efikase, edhe e balancuar.
+### 1.1 Përshkrimi
 
-Kontributet e këtij punimi janë:
+- Në një brez rreth yllit TRAPPIST-1 ndodhen 10 000 asteroide. Çdo asteroid ka një masë (deri në 1) dhe një lloj: materiali 0, 1, 2 ose karburant.
+- Anija niset nga një asteroid i zgjedhur lirisht në ditën 0, me rezervuar plot (1 njësi karburanti). Asteroidi i nisjes nuk minohet.
+- Kalimi nga një asteroid te tjetri llogaritet si transfer Lambert, pra si orbita që lidh dy pozicione brenda një kohe fluturimi të caktuar. Ai kushton karburant: 1 njësi karburanti = 10 km/s ndryshim shpejtësie (Δv).
+- Në çdo asteroid anija minon 1/30 njësi mase në ditë dhe qëndron më së shumti 60 ditë. Masa e minuar nga asteroidet e karburantit shkon në rezervuar, i cili mban më së shumti 1 njësi.
+- Çdo asteroid vizitohet vetëm një herë, dhe çdo mbërritje duhet të ndodhë deri në ditën 1827 (5 vjet). Meqë kufizohet vetëm mbërritja, minimi i asteroidit të fundit mund të vazhdojë pas kësaj dite, pra ai jep gjithë masën e tij.
 
-1. një funksion vlerësimi i gjendjeve që e kthen kohën dhe karburantin e mbetur në sasi të pritshme materiali dhe e shpërndan këtë sasi në mënyrë optimale ndër materialet (seksioni 3.3);
-2. një procedurë zgjerimi në tri faza, e cila e mban të ulët koston llogaritëse të çdo hapi të kërkimit (seksioni 3.2);
-3. një studim eksperimental i parametrave, i gjerësisë së tufës, i ndarjes kohore dhe i disa metodave të kërkimit lokal (seksioni 4).
+### 1.2 Formulimi
 
-## 2. Formulimi i problemit
+Le të jenë <i>M</i><sub>0</sub>, <i>M</i><sub>1</sub> dhe <i>M</i><sub>2</sub> masat e mbledhura nga tre materialet. Vlera që minimizohet është
 
-Le të jetë $\mathcal{A} = \{0, \dots, 9999\}$ bashkësia e asteroideve. Çdo asteroid $a$ ka elemente orbitale kepleriane rreth yllit TRAPPIST-1, masë $\mu_a \in (0, 1]$ dhe lloj $m(a) \in \{0, 1, 2, 3\}$, ku llojet 0, 1 dhe 2 janë materiale dhe lloji 3 është karburant. Një zgjidhje është një varg asteroidesh të ndryshëm $(a_0, a_1, \dots, a_n)$ me kohë mbërritjeje $t_i$ dhe kohë qëndrimi (minimi) $\tau_i$. Anija niset nga $a_0$ në $t_0 = 0$ me rezervuar plot. Asteroidi i nisjes nuk minohet.
+<p align="center"><i>f</i> = −min(<i>M</i><sub>0</sub>, <i>M</i><sub>1</sub>, <i>M</i><sub>2</sub>)</p>
 
-Transferi $i$ niset në kohën $t_{i-1} + \tau_{i-1}$ dhe mbërrin në $t_i$, me kohë fluturimi të paktën 0.1 ditë. Ai llogaritet si zgjidhje e problemit të Lambert-it pa rrotullime shtesë, dhe kostoja e tij është
+Pra, rezultati varet vetëm nga materiali më i paktë, dhe zgjidhja e mirë duhet të jetë njëkohësisht efikase (të mbledhë shumë) dhe e balancuar (të mbledhë afërsisht njësoj nga secili material). Rregullat dhe vlerësimi zyrtar janë në skedarin `udp.py` të ESA-s.
 
-$$\Delta v_i = \lVert \mathbf{v}_{a_{i-1}} - \mathbf{v}_1 \rVert + \lVert \mathbf{v}_{a_i} - \mathbf{v}_2 \rVert, \tag{1}$$
+### 1.3 Të dhënat
 
-ku $\mathbf{v}_1$ dhe $\mathbf{v}_2$ janë shpejtësitë e harkut të Lambert-it në nisje dhe në mbërritje. Një njësi karburanti i përgjigjet 10 km/s, dhe rezervuari mban më së shumti një njësi:
+*Tabela 1. Llojet e asteroideve. Gjysmëboshti i madh i orbitës është largësia mesatare e asteroidit nga ylli.*
 
-$$F_0 = 1, \qquad F_i = \min\left(1,\; F_{i-1} - \frac{\Delta v_i}{10^4} + g_i\right), \qquad F_{i-1} - \frac{\Delta v_i}{10^4} \ge 0, \tag{2}$$
-
-ku $g_i = \min(\mu_{a_i}, \tau_i/30)$ nëse $m(a_i) = 3$ dhe $g_i = 0$ në rastet e tjera. Shpejtësia e minimit është 1/30 njësi mase në ditë. Masa e mbledhur e materialit $k$ është
-
-$$M_k = \sum_{i \ge 1,\; m(a_i) = k} \min\left(\mu_{a_i}, \frac{\tau_i}{30}\right), \qquad k \in \{0, 1, 2\}. \tag{3}$$
-
-Kufizimet janë $t_i \le 1827$, $0 \le \tau_i \le 60$ dhe $t_i \ge t_{i-1} + \tau_{i-1} + 0.1$. Objektivi që minimizohet është
-
-$$f = -\min(M_0, M_1, M_2). \tag{4}$$
-
-Meqë dritarja kohore kufizon vetëm kohët e mbërritjes, minimi i asteroidit të fundit mund të vazhdojë pas ditës 1827, prandaj ky asteroid jep gjithë masën e tij. Rregullat dhe vlerësimi zyrtar gjenden në skedarin `udp.py` të ESA-s.
-
-Tabela 1 përmbledh të dhënat. Llojet e asteroideve janë të ndara sipas gjysmëboshtit të madh $a$: materialet 0 dhe 1 ndodhen kryesisht në zonën e brendshme, materiali 2 në zonën e jashtme, ndërsa karburanti është i shpërndarë. Kalimi ndërmjet dy zonave kushton 2–3 km/s. Asteroidet me pjerrësi orbitale të vogël kanë më shumë fqinjë të arritshëm me kosto të ulët.
-
-*Tabela 1. Karakteristikat e të dhënave.*
-
-| Lloji | Numri | $a$ mesatar (AU) | Asteroide me masë > 0.8 |
+| Lloji | Numri | Gjysmëboshti i madh mesatar (AU) | Asteroide me masë > 0.8 |
 |---|---|---|---|
 | Materiali 1 | 306 | 0.164 | 56 |
 | Materiali 0 | 4192 | 0.178 | 952 |
-| Karburanti (3) | 998 | 0.201 | 202 |
+| Karburanti | 998 | 0.201 | 202 |
 | Materiali 2 | 4504 | 0.224 | 982 |
+
+Dy vëzhgime janë të rëndësishme. Së pari, materiali 1 është shumë i rrallë, prandaj mbledhja e tij kërkon më shumë transfere se e materialeve të tjera. Së dyti, llojet janë të ndara në hapësirë: materialet 0 dhe 1 ndodhen kryesisht në zonën e brendshme, materiali 2 në atë të jashtme, dhe kalimi ndërmjet zonave kushton 2–3 km/s. Prandaj është më efikase që një material të mblidhet në një bllok transferesh brenda të njëjtës zonë, sesa të ndërrohet materiali në çdo hap.
+
+## 2. Ideja e zgjidhjes
+
+Numri i rrugëve të mundshme rritet në mënyrë eksponenciale me numrin e hapave, prandaj ato nuk mund të provohen të gjitha. Kërkimi me tufë [6] e ndërton rrugën hap pas hapi dhe në çdo shkallë ruan vetëm *B* rrugët e pjesshme më premtuese (në këtë projekt *B* = 40). Shkallët këtu janë intervale kohore me gjerësi *w* ditë, të quajtura koshe.
+
+*Algoritmi 1. Kërkimi me tufë mbi koshe kohore.*
+
+```
+Hyrja: asteroidi i nisjes, gjerësia e tufës B, gjerësia e koshit w (ditë)
+1. Gjendja fillestare: asteroidi i nisjes, dita 0, rezervuari plot.
+2. Për çdo kosh kohor, nga më i hershmi te më i vonshmi:
+   a) rendit gjendjet e koshit sipas vlerësimit V (seksioni 3.3);
+   b) mbaj B gjendjet më të mira, pa dublikata;
+   c) për secilën gjendje gjenero transferet e mundshme (seksioni 3.2)
+      dhe vendos gjendjet e reja në koshat e mëvonshëm.
+3. Gjendjeve më të mira u shto transferet përfundimtare (seksioni 3.4).
+4. Kthe zgjidhjen me vlerën më të mirë sipas udp.fitness.
+```
+
+Pjesa më e rëndësishme e metodës është vlerësimi *V*, sepse ai vendos cilat rrugë mbahen dhe cilat hidhen. Vlerësimi i bazuar thjesht në materialin më të paktë do t'i hidhte rrugët që mbledhin materialet në blloqe, pikërisht strategjinë më efikase. Vlerësimi me mbushje me ujë (seksioni 3.3) e shmang këtë problem.
 
 ## 3. Metoda
 
-### 3.1 Kërkimi me tufë mbi koshe kohore
+### 3.1 Gjendja dhe koshat kohorë
 
-Kërkimi me tufë [6] e eksploron hapësirën e zgjidhjeve shkallë pas shkalle dhe në çdo shkallë ruan vetëm një numër të kufizuar gjendjesh premtuese. Këtu shkallët janë intervale kohore. Një gjendje $s$ është një zinxhir i pjesshëm: asteroidet e vizituara, kohët $t_i$ dhe $\tau_i$, karburanti $F$ dhe masat e mbledhura $c = (c_0, c_1, c_2)$. Gjendjet grupohen sipas kohës kur janë gati për nisje:
+Një gjendje është një rrugë e pjesshme: asteroidet e vizituara, kohët e mbërritjes dhe të minimit, karburanti i mbetur dhe masat e mbledhura <i>c</i> = (<i>c</i><sub>0</sub>, <i>c</i><sub>1</sub>, <i>c</i><sub>2</sub>). Gjendja vendoset në koshin me numër
 
-$$b(s) = \left\lfloor \frac{t + \tau + \delta}{w} \right\rfloor, \tag{5}$$
+<p align="center"><i>b</i> = ⌊ (<i>t</i><sub>nisjes</sub> + <i>δ</i>) / <i>w</i> ⌋</p>
 
-ku $t$ dhe $\tau$ janë koha e mbërritjes dhe e minimit në asteroidin e fundit, $w$ është gjerësia e koshit (`--bw`) dhe $\delta$ një zhvendosje e kufijve (`--boff`). Koshat përpunohen sipas kohës. Në secilin kosh ruhen $B$ gjendjet me vlerësim më të lartë (seksioni 3.3), pasi hiqen dublikatat (i njëjti asteroid i fundit, me mbërritje në të njëjtin interval 5-ditor). Çdo gjendje e ruajtur zgjerohet, dhe gjendjet pasardhëse vendosen në koshat e mëvonshëm. Kërkimi përfundon kur asnjë gjendje nuk mund të bëjë më transfer brenda dritares.
+ku <i>t</i><sub>nisjes</sub> është dita kur anija mbaron minimin dhe është gati të niset, *w* është gjerësia e koshit, <i>δ</i> një zhvendosje opsionale e kufijve (zakonisht 0), dhe ⌊ ⌋ tregon pjesën e plotë. Kështu krahasohen vetëm gjendje që janë gati për nisje në kohë të përafërt.
 
 ### 3.2 Gjenerimi i transfereve
 
-Zgjerimi i një gjendjeje bëhet në tri faza:
+Nga çdo gjendje mund të shkohet teorikisht te 10 000 asteroide, me shumë kohë fluturimi të mundshme. Për ta mbajtur llogaritjen të shpejtë, transferet gjenerohen në tri faza, nga më e përafërta te më e sakta:
 
-1. *Përzgjedhja e kandidatëve.* Një vlerësim i përafërt i $\Delta v$, i nxjerrë nga largësia ndërmjet pozicioneve në një rrjetë kohore të parallogaritur, përzgjedh rreth 400 asteroidet më të afërta të pavizituara. Atyre u shtohen 50 kandidatë për çdo lloj, 100 nga materiali më i paktë deri në atë moment dhe, kur $F < 0.5$, 100 asteroide karburanti. Përjashtohen asteroidet me masë nën 0.30 (llojet 0 dhe 2), 0.15 (lloji 1) dhe 0.40 (karburanti).
-2. *Vlerësimi i përafërt.* Për çdo kandidat provohen 2 kohë pritjeje (0 dhe 10 ditë) dhe 7 kohë fluturimi (3 deri 52 ditë) me një zgjidhës të vektorizuar të problemit të Lambert-it me variabla universale. Kombinimet që shkelin kufizimin e karburantit refuzohen; pas një transferi drejt një asteroidi materiali duhet të mbeten të paktën 0.15 njësi. Çdo kandidat vlerësohet me funksionin e seksionit 3.3 për gjendjen që do të krijonte, dhe ruhen 60 kandidatët më të mirë.
-3. *Rafinimi.* Për secilin prej tyre provohen 15 kombinime rreth zgjidhjes së përafërt (pritja ±5 ditë, koha e fluturimit e shumëzuar me 0.75 deri 1.35) dhe zgjidhet kombinimi me koston më të vogël sipas ekuacionit (6).
+1. *Përzgjedhja.* Me një vlerësim të shpejtë të Δv, nga largësia ndërmjet pozicioneve, zgjidhen rreth 400 asteroidet më të afërta që nuk janë vizituar, plus disa nga çdo lloj dhe nga materiali më i paktë. Asteroidet shumë të vogla përjashtohen.
+2. *Vlerësimi i përafërt.* Për çdo kandidat provohen 14 kombinime (2 kohë pritjeje × 7 kohë fluturimi) me një zgjidhës të vektorizuar të problemit të Lambert-it, që llogarit njëkohësisht mijëra transfere. Ruhen 60 kandidatët që japin vlerësimin *V* më të lartë.
+3. *Rafinimi.* Për këta 60 provohen 15 kombinime rreth zgjidhjes së përafërt dhe zgjidhet ai me kosto më të vogël *J* = ditë + 60 · karburant. Pra, një njësi karburanti vlerësohet sa 60 ditë.
 
-Kostoja e një transferi në fazën e rafinimit është
+Asteroidet e materialeve minohen plotësisht, ndërsa te asteroidet e karburantit minohet derisa të mbushet rezervuari. Pas një transferi drejt një materiali duhet të mbeten të paktën 0.15 njësi karburanti, që anija të mos ngecë.
 
-$$J = \Delta t + \lambda \, \frac{\Delta v}{10^4}, \tag{6}$$
+### 3.3 Vlerësimi me mbushje me ujë
 
-ku $\Delta t$ është koha e pritjes dhe e fluturimit, ndërsa $\lambda = 60$ ditë është vlera e një njësie karburanti. Asteroidet e materialeve minohen plotësisht ($\tau = 30\mu$), ndërsa te asteroidet e karburantit minohet derisa të mbushet rezervuari.
+Për një gjendje llogariten fillimisht ditët e mbetura *R* dhe sa material mund të mblidhet ende:
 
-### 3.3 Funksioni i vlerësimit me mbushje me ujë
+<p align="center"><i>Q</i> = (<i>R</i> + 60 · <i>F</i>) / 60</p>
 
-Për një gjendje me masa të mbledhura $c$, kohë mbërritjeje $t$, kohë minimi $\tau$ dhe karburant $F$, përkufizohen
+ku *F* është karburanti i dobishëm (ai që mund të shpenzohet në kohën e mbetur). Numri 60 në emërues është kostoja mesatare, në ditë, e një njësie materiali, përfshirë fluturimin dhe furnizimin me karburant.
 
-$$R = \max(0,\, T - t - \tau), \qquad \phi = \min(F,\, \beta R), \qquad Q = \frac{R + \eta\, \phi}{\kappa}, \tag{7}$$
+Pastaj pyetet: nëse këto *Q* njësi do të shpërndaheshin në mënyrën më të mirë, deri në çfarë niveli *L* mund të ngriheshin të tre materialet? Niveli *L* zgjidh ekuacionin
 
-ku $T = 1827$. Madhësia $Q$ vlerëson sa njësi materiali mund të mblidhen ende. Parametri $\kappa = 60$ është numri i ditëve të misionit për një njësi materiali (fluturim, minim dhe furnizim me karburant), $\eta = 60$ është vlera në ditë e një njësie karburanti, ndërsa $\beta = 0.006$ e kufizon karburantin e dobishëm, sepse karburanti që mbetet në fund nuk ka vlerë. Niveli $L$ është zgjidhja e ekuacionit
+<p align="center"><i>w</i><sub>0</sub> · max(0, <i>L</i> − <i>c</i><sub>0</sub>) + <i>w</i><sub>1</sub> · max(0, <i>L</i> − <i>c</i><sub>1</sub>) + <i>w</i><sub>2</sub> · max(0, <i>L</i> − <i>c</i><sub>2</sub>) = <i>Q</i>,<br>ku (<i>w</i><sub>0</sub>, <i>w</i><sub>1</sub>, <i>w</i><sub>2</sub>) = (1, 1.5, 1)</p>
 
-$$\sum_{k=0}^{2} w_k \max(0,\, L - c_k) = Q, \qquad w = (1,\, w_1,\, 1), \tag{8}$$
+Emri vjen nga një analogji: tre enë me funde në lartësi <i>c</i><sub>0</sub>, <i>c</i><sub>1</sub> dhe <i>c</i><sub>2</sub> mbushen me sasinë *Q* ujë; uji mbush së pari enën më të ulët dhe niveli i përbashkët që arrihet është *L* [5]. Pesha 1.5 për materialin 1 shpreh faktin që ai është më i rrallë, pra më i kushtueshëm. Vlerësimi i gjendjes është *V* = *L*, ku në llogaritje shtohen edhe 0.6 njësi te materiali që përfiton më shumë, si vlerë e pritshme e asteroidit të fundit (që minohet falas).
 
-pra niveli i përbashkët deri në të cilin mund të ngrihen të tre materialet nëse $Q$ shpërndahet në mënyrë optimale, si në problemin klasik të mbushjes me ujë [5]. Pesha $w_1 = 1.5$ e bën më të kushtueshëm materialin 1, i cili ka vetëm 306 asteroide. Meqë ana e majtë e ekuacionit (8) është pjesë-pjesë lineare në $L$, $L$ llogaritet drejtpërdrejt pasi renditen vlerat $c_k$. Për asteroidin e fundit, që minohet pa kufizim kohor, shtohet një bonus $b = 0.6$ te materiali ku ai e ngre më shumë nivelin:
+*Shembull (me peshat (1, 1, 1) për thjeshtësi).* Dy gjendje kanë mbledhur gjithsej 27 njësi: gjendja A ka <i>c</i> = (10, 8, 9), e pabalancuar, dhe gjendja B ka <i>c</i> = (9, 9, 9), e balancuar.
 
-$$V(s) = \max_{k} L(c + b\, e_k). \tag{9}$$
+| | Shumë kohë e mbetur (<i>Q</i> = 20) | Afër fundit (<i>Q</i> = 1) |
+|---|---|---|
+| Gjendja A (10, 8, 9) | <i>L</i> = 15.67 | <i>L</i> = 9.00 |
+| Gjendja B (9, 9, 9) | <i>L</i> = 15.67 | <i>L</i> = 9.33 |
 
-Gjendjet në një kosh renditen sipas $V(s) - \gamma\, \ell(s)/10^4$, ku $\ell(s)$ është mesatarja e $\Delta v$ të vlerësuar (m/s) drejt tre asteroideve më të lira të pavizituara të materialit më të paktë, ose të karburantit kur $F < 0.3$, dhe $\gamma = 0.5$.
+Kur ka ende shumë kohë, të dy gjendjet vlerësohen njësoj, sepse A ka kohë ta balancojë veten. Afër fundit gjendja e balancuar vlerësohet më lart, sepse nuk ka më kohë për ta korrigjuar çekuilibrin. Një vlerësim i bazuar vetëm në materialin më të paktë do ta kishte dënuar gjendjen A gjatë gjithë misionit (8 kundrejt 9). Kjo veti lejon strategjinë me blloqe të seksionit 1.3: një material mblidhet me transfere të lira brenda së njëjtës zonë, dhe balancimi bëhet më vonë.
 
-Kur mbetet shumë kohë, $L \approx (c_0 + c_1 + c_2 + Q)/3$, prandaj një gjendje e pabalancuar nuk penalizohet nëse ka kohë ta balancojë. Afër fundit të misionit $Q \to 0$ dhe $L$ kthehet në minimumin e materialeve, plus bonusin e asteroidit të fundit. Si pasojë, kërkimi prodhon strategji me blloqe: një material mblidhet me transfere të lira brenda të njëjtës zonë orbitale, dhe balancimi bëhet më vonë. Funksioni i mëparshëm (`--wf 0`), një kombinim i peshuar i minimumit dhe i mesatares me terma për kohën dhe karburantin, e penalizonte çekuilibrin gjatë gjithë misionit.
-
-Ky funksion u motivua nga një analizë e 96 gjendjeve të ndërmjetme, secila prej të cilave u vazhdua me kërkim me tufë deri në fund. Funksioni i mëparshëm e parashikonte dobët rezultatin përfundimtar (koeficienti i korrelacionit 0.23), ndërsa një vazhdim *greedy* 300-ditor e parashikonte më mirë (0.42). Në ditën 500, masa e materialit më të paktë kishte korrelacion nga −0.58 deri 0.00 me rezultatin përfundimtar, ndërsa masa e materialit më të madh nga +0.29 deri +0.59. Pra, balancimi i parakohshëm ishte i dëmshëm.
+Para zgjedhjes së *B* gjendjeve, vlerësimit i zbritet një term i vogël që varet nga sa të lira janë transferet e ardhshme drejt materialit më të paktë.
 
 ### 3.4 Fundi i misionit
 
-Gjatë kërkimit ruhen dy lista me nga 20 gjendje elitare: sipas minimumit aktual të materialeve dhe sipas vlerës $\min(c_{(2)},\, c_{(1)} + b)$, ku $c_{(1)} \le c_{(2)}$ janë dy masat më të vogla. Çdo gjendjeje elitare i shtohen në mënyrë *greedy* deri në katër transfere përfundimtare, secili prej të cilëve maksimizon rritjen e minimumit. Të gjitha zgjidhjet verifikohen me `udp.fitness`, i cili i llogarit transferet me zgjidhësin e problemit të Lambert-it të bibliotekës pykep, të bazuar në algoritmin e Izzo-s [4].
+Gjatë kërkimit ruhen gjendjet me materialin më të paktë më të madh (gjendjet elitare). Secilës prej tyre i shtohen deri në katër transfere përfundimtare, ku çdo transfer zgjidhet që të rrisë sa më shumë materialin më të paktë. Të gjitha zgjidhjet kontrollohen me funksionin zyrtar `udp.fitness`, i cili përdor bibliotekën pykep dhe algoritmin e Izzo-s për problemin e Lambert-it [4].
 
 ### 3.5 Implementimi
 
-Zgjidhësi është shkruar në Python me NumPy. Zgjidhësi i vektorizuar i problemit të Lambert-it përdoret në fazat e vlerësimit dhe të rafinimit, ndërsa pykep përdoret për verifikimin përfundimtar. Gjendjet e një koshi zgjerohen paralelisht me `multiprocessing`. Për parametra të dhënë, rezultati është determinist dhe nuk varet nga numri i proceseve. Skedari i rezultatit mbishkruhet vetëm kur zgjidhja e re është më e mirë, dhe shkrimi mbrohet me një skedar kyçjeje; prandaj disa procese mund të shkruajnë në të njëjtin skedar njëkohësisht.
+I gjithë algoritmi ndodhet në skedarin `beam_search.py`, i shkruar në Python me NumPy. Gjendjet e një koshi zgjerohen paralelisht në disa procese. Për të njëjtat parametra rezultati është gjithmonë i njëjtë, pavarësisht nga numri i proceseve dhe nga kompjuteri. Zgjidhja ruhet te `best.json` vetëm kur është më e mirë se ajo që ka skedari, dhe skripti `make_submission.py` e kthen atë në formatin e platformës së garës.
 
-## 4. Eksperimentet dhe rezultatet
+## 4. Rezultatet
 
-Nëse nuk thuhet ndryshe, gjerësia e tufës është $B = 40$ dhe parametrat janë ata të Shtojcës B. Një nisje zgjat 1.5 deri 5 minuta me 2 deri 4 procese.
+### 4.1 Pesë zgjidhjet më të mira
 
-### 4.1 Rezultatet kryesore
+*Tabela 2. Pesë zgjidhjet më të mira. Kolona «Transfere» jep numrin e asteroideve të materialeve dhe të karburantit.*
 
-Tabela 2 paraqet pesë zgjidhjet më të mira. Secila prej tyre riprodhohet saktësisht nga komanda përkatëse më poshtë; të gjitha u kontrolluan me versionin aktual të kodit.
-
-*Tabela 2. Pesë zgjidhjet më të mira.*
-
-| Nr. | Objektivi | Nisja | $w$ (ditë) | Transfere (materiale + karburant) | $\sum \Delta v$ (km/s) | $M_0$ / $M_1$ / $M_2$ |
+| Nr. | Vlera | Nisja | Koshi (ditë) | Transfere | Σ Δv (km/s) | <i>M</i><sub>0</sub> / <i>M</i><sub>1</sub> / <i>M</i><sub>2</sub> |
 |---|---|---|---|---|---|---|
-| 1 | −10.8248 | 8092 | 8 | 53 (40 + 13) | 111.5 | 10.887 / 10.825 / 11.176 |
-| 2 | −10.6055 | 8237 | 12 | 50 (37 + 13) | 112.4 | 10.864 / 10.732 / 10.605 |
-| 3 | −10.5959 | 2578 | 8 | 51 (39 + 12) | 102.3 | 10.600 / 10.596 / 10.673 |
-| 4 | −10.5751 | 2551 | 8 | 54 (40 + 14) | 110.3 | 10.826 / 10.772 / 10.575 |
-| 5 | −10.5696 | 1254 | 8 | 53 (40 + 13) | 108.1 | 10.570 / 10.576 / 11.037 |
+| 1 | −10.8248 | 8092 | 8 | 40 + 13 | 111.5 | 10.887 / 10.825 / 11.176 |
+| 2 | −10.6055 | 8237 | 12 | 37 + 13 | 112.4 | 10.864 / 10.732 / 10.605 |
+| 3 | −10.5959 | 2578 | 8 | 39 + 12 | 102.3 | 10.600 / 10.596 / 10.673 |
+| 4 | −10.5751 | 2551 | 8 | 40 + 14 | 110.3 | 10.826 / 10.772 / 10.575 |
+| 5 | −10.5696 | 1254 | 8 | 40 + 13 | 108.1 | 10.570 / 10.576 / 11.037 |
 
-Komandat që i riprodhojnë (secila e ruan zgjidhjen në skedarin e vet; `best.json` përmban zgjidhjen nr. 1):
+Secila zgjidhje riprodhohet saktësisht me komandën përkatëse (rreth 2 minuta për komandë me 4 procese). Zgjidhja nr. 1 është ajo që ndodhet në `best.json` dhe në `submission_upload.json`.
 
-Zgjidhja 1, objektivi −10.8248:
-
-```
-python beam_search.py --beam 40 --start-id 8092 --bw 8 --rounds 0 --jobs 4 --out zgjidhja_8092.json
-```
-
-Zgjidhja 2, objektivi −10.6055:
+Zgjidhja 1 (−10.8248):
 
 ```
-python beam_search.py --beam 40 --start-id 8237 --rounds 0 --jobs 4 --out zgjidhja_8237.json
+python beam_search.py --start-id 8092 --beam 40 --bw 8 --out zgjidhja_1.json
 ```
 
-Zgjidhja 3, objektivi −10.5959:
+Zgjidhja 2 (−10.6055):
 
 ```
-python beam_search.py --beam 40 --start-id 2578 --bw 8 --rounds 0 --jobs 4 --out zgjidhja_2578.json
+python beam_search.py --start-id 8237 --beam 40 --bw 12 --out zgjidhja_2.json
 ```
 
-Zgjidhja 4, objektivi −10.5751:
+Zgjidhja 3 (−10.5959):
 
 ```
-python beam_search.py --beam 40 --start-id 2551 --bw 8 --rounds 0 --jobs 4 --out zgjidhja_2551.json
+python beam_search.py --start-id 2578 --beam 40 --bw 8 --out zgjidhja_3.json
 ```
 
-Zgjidhja 5, objektivi −10.5696:
+Zgjidhja 4 (−10.5751):
 
 ```
-python beam_search.py --beam 40 --start-id 1254 --bw 8 --rounds 0 --jobs 4 --out zgjidhja_1254.json
+python beam_search.py --start-id 2551 --beam 40 --bw 8 --out zgjidhja_4.json
 ```
 
-*Tabela 3. Krahasimi me rezultatet e tjera.*
+Zgjidhja 5 (−10.5696):
 
-| Metoda | Objektivi |
+```
+python beam_search.py --start-id 1254 --beam 40 --bw 8 --out zgjidhja_5.json
+```
+
+### 4.2 Krahasimi me rezultatet e tjera
+
+*Tabela 3. Krahasimi (vlera më negative është më e mirë).*
+
+| Zgjidhja | Vlera |
 |---|---|
-| Ky punim | −10.8248 |
+| Ky projekt | −10.8248 |
 | Rezultati më i mirë aktual në platformën e garës | −10.7 |
 | SpOC 2022, vendi i parë (CS Group) [1, 3] | −10.663 |
 | SpOC 2022, vendi i dytë (IIIA-CSIC) [2] | −10.103 |
-| Algoritmi *greedy* bazë (`baseline.py`) | −0.6 deri −1.9 |
+| Algoritmi bazë i projektit, `baseline.py` (*greedy*: në çdo hap asteroidi me raportin më të mirë vlerë/kosto) | −0.6 deri −1.9 |
 
-### 4.2 Analiza e zgjidhjes më të mirë
+### 4.3 Analiza e zgjidhjes më të mirë
 
-Tabela 4 krahason ndarjen e kohës dhe të karburantit në zgjidhjen më të mirë me dy zgjidhje të mëparshme. Zgjidhja më e mirë përdor më pak $\Delta v$ për transfer (2.10 km/s) dhe vetëm 13 ndalesa karburanti, prandaj i mbeten 987 ditë për minimin e materialeve. Materialet 0 dhe 1 mblidhen kryesisht në pjesën e parë të misionit, ndërsa materiali 2, në zonën e jashtme, në pjesën e dytë. Në zinxhirin më të mirë, 80% e asteroideve kanë gjysmëbosht të madh ndërmjet 0.173 dhe 0.208 AU (mediana 0.191 AU), dhe pjerrësia e tyre mediane është 1.64°, ndërsa pjerrësia mesatare e të gjitha asteroideve është 5.0°.
+Zgjidhja më e mirë viziton 53 asteroide: 40 materiale dhe 13 karburante. Deri në mbërritjen te asteroidi i fundit (dita 1826), 961 ditë shkojnë për minimin e materialeve, 306 për minimin e karburantit dhe 560 për fluturim; asteroidi i fundit minohet edhe 26 ditë pas kësaj. Mesatarisht një transfer kushton 2.10 km/s. Materialet 0 dhe 1 mblidhen kryesisht në gjysmën e parë të misionit dhe materiali 2, në zonën e jashtme, në gjysmën e dytë. Pjerrësia mediane e orbitave të asteroideve të vizituara është 1.64°, ndërsa mesatarja e të gjitha asteroideve është 5.0°; asteroidet me orbita të rrafshëta janë më të lira për t'u arritur.
 
-*Tabela 4. Ndarja e kohës në tri zgjidhje.*
+Zgjidhja nuk është plotësisht e balancuar: materiali 2 e tejkalon materialin më të paktë me 0.35 njësi. Një shpërndarje e barabartë e së njëjtës masë totale do të jepte rreth −10.96, gjë që tregon se ka ende hapësirë për përmirësim.
 
-| | Funksioni i mëparshëm (−10.1910) | Mbushje me ujë, $w_1 = 1$ (−10.2160) | Mbushje me ujë, $w = 8$ (−10.8248) |
-|---|---|---|---|
-| Transfere (materiale + karburant) | 54 (40 + 14) | 54 (38 + 16) | 53 (40 + 13) |
-| Minim i materialeve / i karburantit (ditë) | 933 / 331 | 936 / 363 | 987 / 306 |
-| Fluturim (ditë) | 580 | 536 | 560 |
-| $\sum \Delta v$ (km/s), mesatarja për transfer | 119.7 (2.22) | 130.2 (2.41) | 111.5 (2.10) |
-| Masa mesatare e asteroideve të materialeve | 0.777 | 0.821 | 0.822 |
-| $M_0$ / $M_1$ / $M_2$ | 10.657 / 10.245 / 10.191 | 10.643 / 10.343 / 10.216 | 10.887 / 10.825 / 11.176 |
-| Renditja e materialeve | e përzier | blloqe: 2 → 0 → 1 | 0 dhe 1, pastaj 2 |
+## 5. Analiza eksperimentale
 
-### 4.3 Ndikimi i komponentëve
+Rezultati i një nisjeje luhatet shumë nga një asteroid nisjeje te tjetri, prandaj çdo ndryshim u krahasua mbi të njëjtat nisje, me dhe pa ndryshimin.
 
-Meqë rezultati i një nisjeje luhatet shumë, krahasimet u bënë në çifte: e njëjta nisje me dhe pa ndryshimin përkatës.
+*Tabela 4. Ndikimi i zgjedhjeve kryesore.*
 
-*Tabela 5. Ndikimi i komponentëve kryesorë.*
-
-| Ndryshimi | Testi | Rezultati |
+| Zgjedhja | Krahasimi | Rezultati |
 |---|---|---|
-| Mbushje me ujë ($w_1 = 1$) kundrejt funksionit të mëparshëm | nisja 5882 | −10.216 me $B = 6$, kundrejt −9.58 me $B = 6$ dhe −10.191 me $B = 250$ |
-| Pesha $w_1$ | 8 nisje, $B = 8$ | $w_1 = 1$: −8.58; 1.25: −9.60; 1.5: −9.79; 1.75: −9.73; 2: −9.56; funksioni i mëparshëm: −8.54 |
-| Gjerësia e tufës | 6 nisje | $B = 8$: −9.83; $B = 40$: −10.07; $B = 120$ (3 nisje): pa përmirësim të qartë |
-| $\lambda = 60$ kundrejt $\lambda = 40$ | 4 nisje | −10.204 kundrejt −10.141 |
-| Më shumë kandidatë (400 / 60 kundrejt 200 / 30) | 4 nisje, $B = 30$ | +0.24 mesatarisht, asnjë nisje më keq |
-| Bonusi i asteroidit të fundit dhe elitat e dyfishta | 15 zinxhirë | +0.13 mesatarisht, asnjë më keq |
-| Gjerësia e koshave $w = 8$ dhe $w = 16$ (në vend të 12) | 8 nisje | $w = 8$: +0.34 te nisja 8092, +0.02 te 2551, i njëjti rezultat te 3 nisje, më keq te 3 nisje; $w = 16$: pothuajse gjithmonë më keq |
-| Rezerva e karburantit 0.10 (në vend të 0.15) | 4 nisje | luhatje e madhe: +0.31 te nisja 1500, −0.42 te nisja 3106 |
-| Parametra të rastësishëm për çdo nisje | 53 nisje | mesatarja e njëjtë (−10.156) |
+| Vlerësimi me mbushje me ujë | kundrejt vlerësimit të mëparshëm (kombinim i materialit më të paktë dhe mesatares), 8 nisje, <i>B</i> = 8 | mesatarja nga −8.54 në −9.79 |
+| Pesha e materialit 1 | <i>w</i><sub>1</sub> = 1; 1.25; 1.5; 1.75; 2 (8 nisje) | −8.58; −9.60; **−9.79**; −9.73; −9.56 |
+| Gjerësia e tufës | <i>B</i> = 8 dhe 40 (6 nisje), 120 (3 nisje) | −9.83; −10.07; pa përmirësim të qartë me 120 |
+| Vlera e karburantit në rafinim | 60 kundrejt 40 ditë për njësi (4 nisje) | −10.20 kundrejt −10.14 |
+| Gjerësia e koshit | 8 kundrejt 12 ditë (94 dhe rreth 330 nisje) | mesatarja −10.22 kundrejt −10.15 |
 
-### 4.4 Ndjeshmëria ndaj ndarjes kohore
+Gjetja më e papritur ka të bëjë me koshat. Nga e njëjta nisje 8092, koshat 4 dhe 8 ditë japin të njëjtën zgjidhje (−10.8248), ndërsa koshat 6 dhe 12 ditë japin −10.48 deri −10.53. Të gjitha këto rrugë kanë të njëjtat 13 transfere të para, deri në ditën 431, dhe ndahen pas saj. Pra, rezultati varet nga vendi ku bien kufijtë e koshave, sepse ata përcaktojnë cilat gjendje konkurrojnë me njëra-tjetrën. Kjo shpjegon pse rezultatet e nisjeve të ndryshme kanë devijim standard rreth 0.20, dhe pse strategjia më e mirë është provimi i shumë nisjeve, jo zgjerimi i tufës.
 
-Rreth 330 nisje me $w = 12$ dhanë mesatarisht −10.15, me devijim standard 0.20. Me $w = 8$, 94 nisje dhanë mesatarisht −10.22 (më e mira −10.596), dhe 20 nisje të tjera me zhvendosje të rastësishme $\delta$ dhanë mesatarisht −10.23. Te nisja 8092, gjerësitë $w = 4, 5, 8$ japin të njëjtën zgjidhje (−10.8248), ndërsa $w = 6, 9, 12$ japin −10.5265 (me $w = 12$ dhe $B = 40$: −10.48). Të gjithë zinxhirët e kësaj nisjeje kanë të njëjtat 13 transfere të para, deri në ditën 431, dhe ndahen pas saj. Rezultati varet pra nga kufijtë e koshave, të cilët përcaktojnë se cilat gjendje konkurrojnë me njëra-tjetrën, dhe jo nga gjerësia e tufës. Zhvendosja $\delta$ ofron kështu një mënyrë të lirë për të përftuar zgjidhje të ndryshme nga e njëjta nisje.
-
-### 4.5 Metoda që nuk dhanë përmirësim
-
-*Tabela 6. Metodat e kërkimit lokal dhe variantet e tjera.*
-
-| Metoda | Rezultati |
-|---|---|
-| Rindërtim i segmentit ndërmjet dy ndalesave të karburantit me kërkim me tufë | 1 përmirësim (nisja 2551: −10.5534 → −10.5751); asnjë te 6 zinxhirë të tjerë dhe te zinxhiri −10.8248 (25 segmente) |
-| Bashkim zinxhirësh: fillimi i njërit, një segment i ri dhe fundi i tjetrit | asnjë përmirësim në 122 kandidatë |
-| Rinisje e kërkimit nga pika të ndërmjetme të zinxhirit më të mirë | me parametrat bazë riprodhohet −10.8248; me parametra të ndryshuar −10.12 deri −10.75 |
-| Kufizim i numrit të pasardhësve të një gjendjeje në një kosh (`--pcap 3`) | −10.12 (4 nisje) kundrejt −10.29 pa kufizim (6 nisje) |
-| Vlerësim me vazhdim *greedy* 300-ditor (me funksionin e mëparshëm) | +0.51 me të njëjtën gjerësi tufe; me të njëjtën kohë llogaritjeje, tufa e zakonshme me $B = 150$ është 0.37 më e mirë |
-| Ri-optimizim i kohëve për një varg të fiksuar asteroidesh (programim dinamik) | rreth 5 ditë fitim; zinxhiri kufizohet nga karburanti |
-| Vetëm asteroide më të rënda (masa minimale 0.5) | më keq në 3 nga 3 zinxhirë |
-
-## 5. Diskutim
-
-Komponenti vendimtar i metodës është funksioni i vlerësimit me mbushje me ujë: me të njëjtën gjerësi tufe ai e përmirëson mesataren me më shumë se një njësi (Tabela 5), dhe me $B = 6$ jep rezultat më të mirë se funksioni i mëparshëm me $B = 250$. Përmirësimet e mëvonshme erdhën nga rregullimi i peshës $w_1$, i vlerës $\lambda$ dhe i gjerësisë së koshave.
-
-Rezultatet e nisjeve të ndryshme kanë devijim standard rreth 0.20. Kjo ndryshueshmëri vjen kryesisht nga vendimet e hershme dhe nga kufijtë e koshave kohore. Për këtë arsye, strategjia më efikase është numri i madh i nisjeve dhe jo zgjerimi i tufës. Zgjidhja −10.8248 duket një optimum lokal i fortë për këtë metodë: as rindërtimi i segmenteve, as rinisjet dhe as bashkimi i zinxhirëve nuk e përmirësuan.
-
-Metoda ka disa kufizime. Funksioni i vlerësimit është heuristik dhe nuk jep garanci optimaliteti, ndërsa kohët e pritjes dhe të fluturimit zgjidhen nga rrjeta diskrete. Edhe zgjidhja më e mirë nuk është plotësisht e balancuar: materiali 2 e tejkalon minimumin me 0.35 njësi, dhe një shpërndarje e barabartë e së njëjtës masë totale do të jepte rreth −10.96. Drejtime të mundshme për punë të mëtejshme janë një funksion vlerësimi i mësuar nga të dhënat e kërkimit, zgjedhja adaptive e kufijve të koshave dhe një optimizim i saktë i pjesës përfundimtare të misionit.
+Disa ide të tjera nuk sollën përmirësim: rindërtimi i segmenteve ndërmjet dy ndalesave të karburantit, bashkimi i pjesëve të rrugëve të ndryshme (122 kombinime), rinisja e kërkimit nga pika të ndërmjetme të rrugës, kufizimi i numrit të gjendjeve me të njëjtin prind dhe përdorimi vetëm i asteroideve më të rënda. Zgjidhja −10.8248 duket kështu një optimum lokal i fortë për këtë metodë.
 
 ## 6. Përfundime
 
-Në këtë punim u paraqit një kërkim me tufë mbi koshe kohore për problemin «Mine the Belt», me gjenerim transferesh në tri faza dhe me një funksion vlerësimi të bazuar në mbushjen me ujë. Zgjidhja më e mirë arrin −10.8248, më mirë se rezultati fitues i SpOC 2022 (−10.663) dhe se rezultati më i mirë aktual në platformë (−10.7). Eksperimentet treguan se funksioni i vlerësimit është komponenti më i rëndësishëm i metodës dhe se, për shkak të ndjeshmërisë ndaj ndarjes kohore, numri i nisjeve ka më shumë ndikim se gjerësia e tufës.
+Projekti tregon se për problemin «Mine the Belt» një kërkim me tufë arrin rezultate shumë të mira kur gjendjet vlerësohen sipas nivelit që mund të arrihet në fund, jo sipas gjendjes aktuale. Vlerësimi me mbushje me ujë ishte përmirësimi më i madh, sepse lejon mbledhjen e materialeve në blloqe. Zgjidhja më e mirë (−10.8248) e kalon rezultatin fitues të SpOC 2022 (−10.663).
+
+Metoda ka edhe kufizime. Vlerësimi është heuristik dhe nuk garanton zgjidhjen optimale, kohët e pritjes dhe të fluturimit zgjidhen nga një rrjetë e kufizuar vlerash, dhe rezultati është i ndjeshëm ndaj ndarjes kohore. Hapa të mundshëm për të ardhmen janë një vlerësim i mësuar nga të dhënat e kërkimit dhe një optimizim më i saktë i fundit të misionit.
 
 ## Shtojca A. Struktura e projektit dhe përdorimi
 
-*Tabela A1. Skedarët e projektit.*
-
 | Skedari | Përmbajtja |
 |---|---|
-| `beam_search.py` | Zgjidhësi (kërkimi me tufë). |
-| `udp.py` | Përkufizimi zyrtar i problemit nga ESA (funksioni i vlerësimit dhe rregullat). Nuk duhet ndryshuar. |
-| `data/spoc/mining/candidates.txt` | Të dhënat e asteroideve. |
+| `beam_search.py` | Algoritmi kryesor (kërkimi me tufë). |
+| `baseline.py` | Algoritmi bazë *greedy*, me të cilin filloi projekti; përdoret për krahasim (Tabela 3). |
+| `test_local.py` | Kontroll i instalimit: `udp.py`, pykep dhe të dhënat. |
 | `make_submission.py` | Kthen `best.json` në skedarin për platformë, `submission_upload.json`. |
+| `udp.py` | Përkufizimi zyrtar i problemit nga ESA. Nuk ndryshohet. |
+| `data/spoc/mining/candidates.txt` | Të dhënat e 10 000 asteroideve. |
 | `best.json` | Zgjidhja më e mirë (−10.8248). |
-| `submission_upload.json` | Skedari që dorëzohet në platformë. |
-| `test_local.py` | Kontroll i shpejtë i instalimit (`udp.py`, pykep dhe të dhënat). |
-| `baseline.py` | Algoritmi *greedy* bazë, i ruajtur për krahasim. |
+| `submission_upload.json` | E njëjta zgjidhje në formatin e platformës, gati për ngarkim. |
 
-Kërkesat janë Python 3.8 ose më i ri, NumPy dhe pykep (`conda install -c conda-forge pykep`). Komandat ekzekutohen në folderin e projektit, sepse `udp.py` i lexon të dhënat nga rruga relative `data/spoc/mining/candidates.txt`. Kontrolli i instalimit:
+Kërkesat: Python 3.8 ose më i ri, NumPy dhe pykep (`conda install -c conda-forge pykep`). Komandat ekzekutohen brenda folderit të projektit. Kontrolli i instalimit:
 
 ```
 python test_local.py
 ```
 
-Kërkim me shumë nisje (startet zgjidhen me radhë nga materialet 0, 1 dhe 2):
+Kërkim me shumë nisje të rastësishme (asteroidet e nisjes zgjidhen me radhë nga materialet 0, 1 dhe 2):
 
 ```
-python beam_search.py --beam 40 --starts 150 --stratified --seed 51 --jobs 4 --rounds 0 --bw 8 --out best.json
+python beam_search.py --starts 150 --seed 51
 ```
 
-E njëjta seri nisjesh me kufij të tjerë koshash jep zinxhirë të tjerë (seksioni 4.4):
+E njëjta seri me kufij të tjerë koshash jep rrugë të tjera (seksioni 5):
 
 ```
-python beam_search.py --beam 40 --starts 150 --stratified --seed 51 --jobs 4 --rounds 0 --bw 8 --boff 4 --out best.json
+python beam_search.py --starts 150 --seed 51 --boff 4
 ```
 
-Përmirësimi i një zgjidhjeje ekzistuese: çdo raund e rinis kërkimin nga një pikë e rastësishme e zinxhirit (30–90% e gjatësisë së tij), me parametra pak të ndryshuar, dhe e pranon rezultatin vetëm nëse është më i mirë:
-
-```
-python beam_search.py --resume best.json --rbeam 40 --cut-lo 0.3 --cut-hi 0.9 --rounds 60 --jobs 4 --out best.json
-```
-
-Përgatitja e skedarit për platformë:
+Pa `--out`, zgjidhja ruhet te `best.json`, por vetëm nëse është më e mirë se ajo që ka skedari. Skedari për platformë përgatitet pastaj me:
 
 ```
 python make_submission.py
 ```
 
-Skedari i dhënë me `--out` ndryshohet vetëm kur gjendet zgjidhje më e mirë, prandaj disa procese mund të punojnë njëkohësisht me të njëjtin skedar. Ekzekutimi mund të ndërpritet në çdo kohë me Ctrl+C; çdo përmirësim ruhet menjëherë. Çdo proces përdor rreth 0.5 GB RAM.
+Algoritmi bazë, për krahasim (zgjidhjen e ruan te `solution.json`):
 
-## Shtojca B. Parametrat
+```
+python baseline.py --runs 3 --seed 0
+```
 
-*Tabela B1. Parametrat kryesorë të `beam_search.py`.*
+Çdo proces i `beam_search.py` përdor rreth 0.5 GB RAM, dhe ekzekutimi mund të ndërpritet në çdo kohë me Ctrl+C.
 
-| Parametri | Vlera e paracaktuar | Kuptimi |
+*Tabela A1. Opsionet e `beam_search.py`.*
+
+| Opsioni | Vlera e paracaktuar | Kuptimi |
 |---|---|---|
-| `--beam` | 6 | Gjerësia e tufës $B$ (në eksperimente: 40) |
-| `--starts`, `--start-id`, `--stratified`, `--seed` | 1, –, –, 0 | Numri i nisjeve, nisja e caktuar, nisje me radhë sipas materialit, fara e rastësisë |
+| `--start-id` | – | Asteroidi i nisjes |
+| `--starts`, `--seed` | 1, 0 | Numri i nisjeve të rastësishme dhe fara e rastësisë |
+| `--beam` | 40 | Gjerësia e tufës *B* |
+| `--bw` | 8 | Gjerësia e koshit kohor (ditë) |
+| `--boff` | 0 | Zhvendosja e kufijve të koshave (ditë) |
 | `--jobs` | 4 | Numri i proceseve paralele |
-| `--bw` | 12 | Gjerësia e koshit kohor $w$ (ditë); në eksperimente zakonisht 8 |
-| `--boff` | 0 | Zhvendosja e kufijve të koshave $\delta$ (ditë, nga 0 deri $w$) |
-| `--wf` | 1 | 1: mbushje me ujë; 0: funksioni i mëparshëm |
-| `--kappa`, `--eta` | 60, 60 | $\kappa$ dhe $\eta$ në ekuacionin (7) |
-| `--burn` | 0.006 | $\beta$ në ekuacionin (7) |
-| `--w1` | 1.5 | Pesha e materialit 1 në ekuacionin (8) |
-| `--fbonus` | 0.6 | Bonusi $b$ i asteroidit të fundit, ekuacioni (9) |
-| `--gamma` | 0.5 | Pesha $\gamma$ e vlerësimit të transfereve të ardhshme |
-| `--lam` | 60 | $\lambda$ në ekuacionin (6) |
-| `--reserve` | 0.15 | Karburanti minimal pas një transferi drejt një materiali |
-| `--screen`, `--screen-pm`, `--topm` | 400, 50, 60 | Numri i kandidatëve në fazat e zgjerimit |
-| `--pcap` | 0 | Numri maksimal i pasardhësve të një gjendjeje në një kosh (0: pa kufi) |
-| `--rounds`, `--rbeam`, `--cut-lo`, `--cut-hi` | 3, 0, 0.3, 0.9 | Raundet e përmirësimit, gjerësia e tyre (0: $2B$) dhe pika e rinisjes |
-| `--resume`, `--out`, `--hours` | –, `best.json`, 0 | Zgjidhja nga e cila vazhdohet, skedari i rezultatit, kufiri kohor |
+| `--out` | `best.json` | Skedari i zgjidhjes |
 
-Lista e plotë e parametrave: `python beam_search.py --help`.
+Parametrat e tjerë të metodës (60 ditë për njësi materiali dhe karburanti, pesha 1.5 e materialit 1, bonusi 0.6 i asteroidit të fundit, rezerva 0.15 e karburantit, numri i kandidatëve në çdo fazë) janë konstante në fillim të `beam_search.py`.
 
 ## Referencat
 
